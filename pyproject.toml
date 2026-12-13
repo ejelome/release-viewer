@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "release-viewer"
+dynamic = ["version"]
+description = "Preview a local project's tagged static sites and release notes without switching branches."
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/ejelome/release-viewer"
+Changelog = "https://github.com/ejelome/release-viewer/blob/main/CHANGELOG.md"
+
+[project.scripts]
+release-viewer = "release_viewer.viewer:main"
+
+[tool.setuptools]
+packages = ["release_viewer"]
+include-package-data = false
+
+[tool.setuptools.dynamic]
+version = {attr = "release_viewer.viewer.__version__"}
+
+[tool.setuptools.package-data]
+release_viewer = ["reader.css", "reader.js", "reader.html", "notes.js"]

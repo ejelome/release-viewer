@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Release Viewer</title>
+  <style nonce="NONCE">/* reader.css */</style>
+</head>
+<body>
+  <header>
+    <a id="latest" href="./"></a>
+    <nav aria-label="Releases">
+      <button id="prev" disabled>Previous</button>
+      <select aria-label="Release" disabled></select>
+      <button id="next" disabled>Next</button>
+    </nav>
+    <button id="toggle" aria-expanded="false" aria-controls="notes" hidden>Notes</button>
+  </header>
+  <main>
+    <div id="notice" hidden>
+      <span role="status"></span>
+      <button id="read" hidden>Read notes</button>
+      <button id="retry" hidden>Retry</button>
+      <button id="cancel" hidden>Cancel</button>
+    </div>
+    <div id="site"></div>
+    <section id="notes" aria-label="Release notes" tabindex="0" hidden>
+      <p id="date"></p>
+      <h1></h1>
+      <article></article>
+    </section>
+  </main>
+  <script nonce="NONCE" type="application/json" id="catalog">/* catalog */</script>
+  <script nonce="NONCE">
+    /* notes.js */
+    /* reader.js */
+  </script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+include CHANGELOG.md
+include docs/README.md
+include docs/guide.md
+include docs/review.md
+include docs/preview.png
+include tests/recovery.test.cjs
+include tests/test_output.py
+include tests/test_docs.py
+include tests/test_viewer.py
