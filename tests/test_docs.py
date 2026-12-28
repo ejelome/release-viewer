@@ -1,11 +1,12 @@
 """Check the documentation against the command, package and source archive."""
 from contextlib import redirect_stdout
+from html.parser import HTMLParser
 from io import StringIO
 from pathlib import Path
 import re
 import unittest
 
-from release_viewer import viewer
+from release_viewer import preview, viewer
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,6 +26,28 @@ class DocumentationTests(unittest.TestCase):
         manifest = (ROOT / "MANIFEST.in").read_text(encoding="utf-8")
         included = re.findall(r"^include docs/(\S+)$", manifest, re.M)
         self.assertCountEqual(included, pages | linked)
+
+    def test_readme_and_tab_use_the_same_phoenix_for_each_background(self):
+        class Images(HTMLParser):
+            def handle_starttag(self, tag, attrs):
+                attrs = dict(attrs)
+                if tag == "link" and attrs.get("rel") == "icon":
+                    icons[attrs.get("media")] = attrs["href"]
+                elif tag == "source":
+                    logos[attrs.get("media")] = attrs["srcset"]
+                elif tag == "img" and attrs.get("src", "").endswith(".svg"):
+                    logos["(prefers-color-scheme: light)"] = attrs["src"]
+
+        logos, icons = {}, {}
+        Images().feed((ROOT / "README.md").read_text(encoding="utf-8"))
+        Images().feed(preview.SHELL)
+        for mode in ("light", "dark"):
+            with self.subTest(mode=mode):
+                media = f"(prefers-color-scheme: {mode})"
+                filename = f"phoenix-{mode}.svg"
+                self.assertEqual(logos.get(media), f"release_viewer/{filename}")
+                self.assertEqual(icons.get(media), f"/{filename}")
+                self.assertTrue((viewer.HERE / filename).is_file())
 
     def test_guide_matches_command_options(self):
         output = StringIO()
@@ -54,3 +77,5 @@ class DocumentationTests(unittest.TestCase):
         self.assertIn(f"uv tool install ./{wheel}", guide.splitlines())
         reported = re.findall(r"`release-viewer (\d+\.\d+\.\d+)`", guide)
         self.assertEqual(set(reported), {version})
+        self.assertIn(f"uv tool install --reinstall ./{wheel}", guide.splitlines())
+        self.assertIn(f"pip install --no-index ./{wheel}", guide)

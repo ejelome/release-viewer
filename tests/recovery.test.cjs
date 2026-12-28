@@ -42,6 +42,11 @@ test('keep the displayed revision until the requested page or notes open', async
     const view = i => page.frameLocator('iframe:visible').getByText('Page ' + i).waitFor();
     await page.goto(url);
     await view(3);
+    // A site without a background should retain the browser's white canvas.
+    assert.equal(await page.locator('iframe:visible').evaluate(el =>
+      getComputedStyle(el).backgroundColor), 'rgb(255, 255, 255)');
+    // Loading and recovery actions must stay reachable over an open panel.
+    await page.click('.notes-button');
     const first = page.url();
     let release;
     const delayed = new Promise(resolve => { release = resolve; });
@@ -54,14 +59,30 @@ test('keep the displayed revision until the requested page or notes open', async
     release();
     assert.equal(page.url(), first);
     await view(3);
+    assert.equal(await page.locator('#notes-title code').innerText(), 'v0.0.3');
     await previous();
     await view(2);
     const second = page.url();
+
+    // The phoenix and project name share a link back to the latest tag.
+    const latest = page.getByRole('link', {name: /latest local revision.*read-only/});
+    await latest.locator('.phoenix').click();
+    await view(3);
+    assert.equal(page.url(), first);
+    await page.goBack();
+    await view(2);
+    await latest.press('Enter');
+    await view(3);
+    await page.goBack();
+    await view(2);
+    assert.equal(page.url(), second);
+
     await previous();
     await page.click('#retry');
     await page.waitForSelector('#retry');
     assert.equal(page.url(), second);
     await view(2);
+    assert.equal(await page.locator('#notes-title code').innerText(), 'v0.0.2');
     await page.getByText('Read notes', {exact: true}).click();
     await page.getByText('Notes 1', {exact: true}).waitFor();
     await page.reload();

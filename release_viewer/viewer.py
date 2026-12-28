@@ -1,5 +1,7 @@
 """Preview one local project's releases or build an offline release reader."""
 import argparse
+from functools import lru_cache
+import hashlib
 from io import BytesIO
 import json
 import os
@@ -10,10 +12,11 @@ import subprocess
 import sys
 
 
-__version__ = "0.0.1"
+__version__ = "0.0.2"
 SITE_DIRS = (".", "public", "dist", "build", "docs")
 TAG = re.compile(r"v(\d+)\.(\d+)\.(\d+)([a-z]?)")
 HERE = Path(__file__).resolve().parent
+POINTER = re.compile(rb"version https://git-lfs.github.com/spec/v1\noid sha256:([a-f0-9]{64})\nsize (\d+)\n?")
 
 
 class Unavailable(Exception):
@@ -21,7 +24,13 @@ class Unavailable(Exception):
 
 
 def local_env():
-    return dict(os.environ, GIT_NO_LAZY_FETCH="1", GIT_TERMINAL_PROMPT="0")
+    # A caller such as a Git hook can otherwise redirect every read to another
+    # working tree, including the check that protects the export destination.
+    env = dict(os.environ, GIT_NO_LAZY_FETCH="1", GIT_TERMINAL_PROMPT="0")
+    for variable in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+                     "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_SHALLOW_FILE", "GIT_NAMESPACE"):
+        env.pop(variable, None)
+    return env
 
 
 def git(root, *args, data=None):
@@ -30,6 +39,37 @@ def git(root, *args, data=None):
                               check=True, timeout=15).stdout
     except (OSError, subprocess.SubprocessError) as error:
         raise Unavailable("Cannot read the local Git history. Check the repository and retry.") from error
+
+
+@lru_cache(maxsize=8)
+def media_directory(root):
+    env = git(root, "lfs", "env").decode()
+    for line in env.splitlines():
+        if line.startswith("LocalMediaDir="):
+            return Path(line.partition("=")[2])
+    raise Unavailable("Cannot locate this repository’s Git LFS cache.")
+
+
+@lru_cache(maxsize=512)
+def file_digest(path, mtime_ns, ctime_ns):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def media_file(root, tag, pointer, label, *, verify=True):
+    digest = pointer[1].decode()
+    obj = media_directory(root) / digest[:2] / digest[2:4] / digest
+    if obj.is_file():
+        stat = obj.stat()
+        if stat.st_size == int(pointer[2]) and (
+                not verify or file_digest(obj, stat.st_mtime_ns, stat.st_ctime_ns) == digest):
+            return obj
+    ref = "HEAD" if tag == "HEAD" else f"refs/tags/{tag}"
+    raise Unavailable(f"{label} is missing or damaged. If origin has this release, "
+                      f"run the following command and retry.\n\ngit lfs fetch origin {ref}")
 
 
 def tree(root, revision):
@@ -43,6 +83,22 @@ def tree(root, revision):
         if (mode in (b"100644", b"100755") and kind == b"blob"
                 and not any(part.startswith(".") for part in path.parts)):
             yield path, oid.decode(), int(size)
+
+
+def blobs(root, entries):
+    """Read an ordered mapping of paths to Git blob IDs in one Git process."""
+    if not entries:
+        return
+    ids = "".join(oid + "\n" for oid in entries.values())
+    stream = BytesIO(git(root, "cat-file", "--batch", data=ids.encode()))
+    for path, oid in entries.items():
+        fields = stream.readline().split()
+        if len(fields) != 3 or fields[:2] != [oid.encode(), b"blob"]:
+            raise Unavailable("The release files could not be read.")
+        data = stream.read(int(fields[2]))
+        if stream.read(1) != b"\n":
+            raise Unavailable("A release file was incomplete.")
+        yield path, oid, data
 
 
 def tag_key(name):
@@ -73,8 +129,25 @@ def tags(root, *, notes=False):
     return sorted(result, key=lambda row: tag_key(row["name"]))
 
 
+def catalog(root, *, include_head=False, notes=False):
+    """Keep the current commit distinct from tags, even when they point to the same commit."""
+    items = tags(root, notes=notes)
+    if include_head:
+        try:
+            row = git(root, "log", "-1", "--no-show-signature", "--format=%H%x00%cs%x00%s%x00%b", "HEAD", "--")
+        except Unavailable as error:
+            raise Unavailable("Cannot read HEAD. Check that the local repository has a commit.") from error
+        commit, date, subject, body = row.decode(errors="replace").split("\0", 3)
+        head = dict(name="HEAD", ref=commit, commit=commit, date=date, subject=subject)
+        if notes:
+            head["notes"] = body.strip()
+        items.append(head)
+    return items
+
+
 def add_changelogs(root, releases):
     """Prefer the matching section at that commit, falling back to the tag message."""
+    releases = [item for item in releases if item["name"] != "HEAD"]
     if not releases:
         return
     paths = "".join(item["commit"] + ":CHANGELOG.md\n" for item in releases)
@@ -101,20 +174,67 @@ def add_changelogs(root, releases):
                 item["notes"] = changes.strip()
 
 
-def catalog(root):
-    releases = tags(root, notes=True)
+def note_catalog(root, *, include_head=False):
+    releases = catalog(root, include_head=include_head, notes=True)
     if not releases:
         raise Unavailable("No local numbered release tags found. Expected a tag such as v1.2.3.")
     add_changelogs(root, releases)
     return releases
 
 
-def reader(root, releases, *, preview=False, nonce=""):
-    data = json.dumps(dict(project=root.name, releases=releases, preview=preview))
-    html = (HERE / "reader.html").read_text(encoding="utf-8")
-    for filename in ("reader.css", "notes.js", "reader.js"):
-        html = html.replace("/* " + filename + " */", (HERE / filename).read_text(encoding="utf-8"))
-    return html.replace("NONCE", nonce).replace("/* catalog */", data.replace("<", "\\u003c"))
+def file_tree(root, commit):
+    """Compare Git entries, including mode and object ID, without opening files."""
+    entries = {}
+    for row in git(root, "ls-tree", "-rz", commit).split(b"\0"):
+        if row:
+            identity, path = row.split(b"\t", 1)
+            entries[path.decode(errors="surrogateescape")] = identity
+    return entries
+
+
+def file_report(current, previous):
+    return {
+        "paths": sorted(current),
+        "changes": {
+            "Added": sorted(current.keys() - previous.keys()),
+            "Modified": sorted(p for p in current.keys() & previous.keys() if current[p] != previous[p]),
+            "Removed": sorted(previous.keys() - current.keys()),
+        },
+    }
+
+
+def starting_release(releases, tag):
+    if tag is None:
+        return releases[-1]
+    if TAG.fullmatch(tag):
+        for item in releases:
+            if item["name"] == tag:
+                return item
+    raise Unavailable(f"No local numbered release named {tag}. Check git tag --list or omit --tag.")
+
+
+def standalone(root, *, include_head=False, live=False, include_files=False, releases=None, tag=None):
+    if releases is None:
+        releases = note_catalog(root, include_head=include_head)
+    start = starting_release(releases, tag)
+    if include_files:
+        # A per-export number preserves equality across nonadjacent tags and
+        # reversions without embedding file contents or Git blob IDs.
+        ids = {}
+        for item in releases:
+            current = file_tree(root, item["commit"])
+            item["files"] = {path: ids.setdefault(entry, len(ids)) for path, entry in current.items()}
+    data = json.dumps({"project": root.resolve().name, "releases": releases, "live": live, "start": start["name"]})
+    # Repository text must never become markup or close the embedded JSON script.
+    return ((HERE / "notes.html").read_text(encoding="utf-8")
+            .replace("<!-- phoenix -->", (HERE / "phoenix-dark.svg").read_text(encoding="utf-8"))
+            .replace("/* picker.css */", (HERE / "picker.css").read_text(encoding="utf-8"))
+            .replace("/* picker.js */", (HERE / "picker.js").read_text(encoding="utf-8"))
+            .replace("/* notes.js */", (HERE / "notes.js").read_text(encoding="utf-8"))
+            .replace("/* details.js */", (HERE / "details.js").read_text(encoding="utf-8"))
+            .replace("/* details.css */", (HERE / "details.css").read_text(encoding="utf-8"))
+            .replace("/* updates.js */", (HERE / "updates.js").read_text(encoding="utf-8") if live else "")
+            .replace("/* catalog */", data.replace("<", "\\u003c")))
 
 
 def project_root(path):
@@ -127,6 +247,18 @@ def project_root(path):
     except Unavailable as error:
         raise Unavailable("Run inside a Git working tree or supply a project directory.") from error
     return Path(os.fsdecode(top.rstrip(b"\n"))).resolve()
+
+
+def catalog_wiki(root, commit):
+    """Recognize a root-mounted wiki that reads its content from /catalog.json."""
+    required = {b"wiki/index.html", b"wiki/wiki.js", b"README.md"}
+    listing = git(root, "ls-tree", "-z", commit, "--", "wiki/index.html", "wiki/wiki.js", "README.md")
+    files = {row.split(b"\t", 1)[1] for row in listing.split(b"\0")
+             if row.startswith((b"100644 blob ", b"100755 blob "))}
+    if files != required:
+        return False
+    script = git(root, "cat-file", "blob", commit + ":wiki/wiki.js")
+    return all(key in script for key in (b"/catalog.json", b".notes", b".assets"))
 
 
 def detect_site(root, commit):
@@ -143,7 +275,7 @@ def detect_site(root, commit):
                           "or use --notes.")
     if found:
         return Path(found.pop()).parent
-    return None
+    return Path("wiki") if catalog_wiki(root, commit) else None
 
 
 def interactive_desktop():
@@ -169,35 +301,55 @@ def export_destination(root, output):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__, epilog="Only preview trusted site code.")
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog="By default, look for a site or wiki in the latest numbered tag. "
+               "If none is detected, serve the release notes. Only preview trusted site code.")
     parser.add_argument("project", nargs="?", type=Path, default=Path("."),
-                        help="Directory inside a Git working tree")
+                        help="Directory inside the repository (default: current directory)")
     parser.add_argument("--version", action="version", version=f"release-viewer {__version__}")
-    parser.add_argument("--no-open", action="store_true", help="Print the URL without opening a browser")
+    parser.add_argument("--tag", metavar="TAG",
+                        help="Open a numbered tag first, keeping the complete release list")
+    parser.add_argument("--head", action="store_true",
+                        help="Include the current local commit (HEAD) and open it unless --tag is set")
+    parser.add_argument("--remote", metavar="NAME",
+                        help="Check the displayed tag against a configured remote and offer a temporary preview")
+    parser.add_argument("--no-open", dest="open_browser", action="store_false",
+                        help="Print the local URL without opening the default browser")
+    parser.add_argument("--include-files", action="store_true",
+                        help="Include tracked paths and file changes in --output, including dotfile names")
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("-o", "--output", type=Path, metavar="FILE", help="Save a new offline HTML reader")
-    mode.add_argument("--preview", type=Path, metavar="DIR", help="Tagged site folder relative to the root")
-    mode.add_argument("--notes", action="store_true", help="Read notes without running site scripts")
+    mode.add_argument("-o", "--output", type=Path, metavar="FILE", help="Write a new offline HTML file and exit")
+    mode.add_argument("--preview", type=Path, metavar="DIR", help="Tagged site folder relative to the repo root")
+    mode.add_argument("--notes", action="store_true", help="Serve release notes without loading tagged JavaScript")
     args = parser.parse_args(argv)
+    if args.include_files and args.output is None:
+        parser.error("--include-files requires --output. Live viewers already include file history.")
     try:
         root = project_root(args.project)
         if args.output is not None:
+            if args.remote is not None:
+                parser.error("--remote requires a running viewer. Omit it for an offline export.")
             output = export_destination(root, args.output)
-            page = reader(root, catalog(root))
+            page = standalone(root, include_head=args.head, include_files=args.include_files, tag=args.tag)
             with output.open("x", encoding="utf-8") as file:
                 file.write(page)
-            print(f"Wrote {output}")
+            print(f"Wrote {args.output}")
             return
 
-        from . import preview
-        releases = catalog(root)
+        if __package__:
+            from . import preview
+        else:
+            import preview
         folder = args.preview
-        if folder is not None and (folder.is_absolute() or any(p.startswith(".") for p in folder.parts)):
-            raise Unavailable("Choose a public directory relative to the repository root.")
+        releases = catalog(root, include_head=args.head)
+        if not releases:
+            raise Unavailable("No local numbered release tags found. Use --head to preview the current commit.")
+        start = starting_release(releases, args.tag)
         if folder is None and not args.notes:
-            folder = detect_site(root, releases[-1]["commit"])
-        preview.serve(root, releases, folder, auto=args.preview is None,
-                      launch=not args.no_open and interactive_desktop())
+            folder = detect_site(root, start["commit"])
+        preview.serve(root, folder, include_head=args.head, remote=args.remote, tag=args.tag,
+                      auto_folder=args.preview is None, open_browser=args.open_browser and interactive_desktop())
     except FileExistsError:
         parser.error(f"{args.output} already exists. Choose a new output file.")
     except (Unavailable, OSError, ValueError) as error:

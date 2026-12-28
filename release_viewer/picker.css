@@ -1,0 +1,227 @@
+/* Scoped to the reader and to standalone pickers. */
+.release-reader, .release-viewer, .release-picker {
+  color-scheme: light;
+  --night: var(--ns-night, #1a1a16);
+  --charcoal: var(--ns-night-surface, #272822);
+  --raised: var(--ns-night-raised, #32332b);
+  --ivory: var(--ns-ink, #f8f8f2);
+  --gold: var(--ns-gold, #e6db74);
+  --olive: var(--ns-olive, #688642);
+  --page: color-mix(in srgb, #ece2c6 36%, var(--ivory));
+  --paper: var(--ivory);
+  --ink: var(--night);
+  --muted: #555;
+  --active: color-mix(in srgb, var(--olive) 52%, var(--night));
+  --focus: var(--night);
+  --stroke: color-mix(in srgb, #75715e 92%, var(--night));
+  --edge: color-mix(in srgb, var(--muted) 24%, var(--paper));
+  --heading: color-mix(in srgb, var(--olive) 10%, var(--paper));
+  --surface: color-mix(in srgb, var(--olive) 5%, var(--paper));
+  --hover: color-mix(in srgb, var(--olive) 14%, var(--paper));
+  --selected: color-mix(in srgb, var(--olive) 21%, var(--paper));
+  --notice-bg: #f6f0de;
+  --notice-ink: #5a4530;
+  --sans: "Inter", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", "Courier New", monospace;
+  --radius: var(--ns-radius-lg, 8px);
+  --target: var(--ns-tap-primary, 44px);
+  --gutter: clamp(20px, 3vw, 48px);
+  --title-size: clamp(1.5rem, 2.45vw, 2.25rem);
+}
+@media (prefers-color-scheme: dark) {
+  .release-reader, .release-viewer, .release-picker {
+    color-scheme: dark;
+    --page: var(--night);
+    --paper: var(--charcoal);
+    --ink: var(--ivory);
+    --muted: #ddd0ac;
+    --active: var(--gold);
+    --focus: var(--gold);
+    --stroke: #a19b84;
+    --surface: var(--raised);
+    --heading: var(--raised);
+    --hover: color-mix(in srgb, var(--ivory) 8%, var(--paper));
+    --selected: color-mix(in srgb, var(--olive) 24%, var(--paper));
+    --notice-bg: #5a4530;
+    --notice-ink: #f6f0de;
+  }
+}
+
+/* Keep the same three slots as the site, reader and offline file resize.
+   The middle track can shrink even when the longest tag is wider than the bar. */
+.release-bar {
+  --side: 164px;
+  position: relative; display: grid; align-items: center;
+  grid-template-columns: minmax(var(--side), 1fr) minmax(0, max-content) minmax(var(--side), 1fr);
+  gap: var(--ns-space-8, 8px); padding: 8px clamp(8px, 2.4vw, 36px);
+  background: var(--charcoal); color: var(--ivory); border-bottom: 2px solid #b5a83f;
+}
+.release-bar .identity, .release-bar .latest {
+  display: flex; align-items: center; gap: 9px; min-width: 0;
+}
+.release-bar .latest {
+  min-width: var(--target); min-height: var(--target); color: inherit; border-radius: 6px;
+  text-decoration: none; font: 600 17px/1.2 var(--sans);
+}
+.release-bar .brand {
+  min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.release-bar .latest:is(:hover, :focus-visible) .brand {
+  text-decoration: underline; text-underline-offset: .22em;
+}
+.release-bar .latest:hover, .release-bar .bar-action:hover { background: var(--raised); }
+.release-bar .phoenix { flex: none; width: 30px; height: 30px; stroke: none; }
+.release-bar .bar-action {
+  justify-self: end; display: flex; align-items: center; justify-content: center;
+  min-width: var(--target); min-height: var(--target); gap: 7px; padding: 0 10px;
+  border: 0; border-radius: 6px; background: transparent; color: inherit;
+  font: 550 14px/1.3 var(--sans); white-space: nowrap; cursor: pointer;
+}
+.release-bar .bar-action svg {
+  flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor;
+  stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+}
+.release-bar .bar-action[aria-expanded=true] { color: var(--night); background: var(--gold); }
+.release-bar :focus-visible { outline: 3px solid var(--gold); outline-offset: 1px; }
+.release-bar .choices :focus-visible { outline-color: var(--focus); }
+.release-bar .short-label { display: none; }
+.release-bar .context { display: none; }
+
+/* A host may also use the picker on its own. */
+.release-picker, .choices, .release-update {
+  font: 14px/1.4 var(--sans);
+  color: var(--ink);
+  box-sizing: border-box;
+}
+.release-picker *, .choices * { box-sizing: border-box; }
+.release-picker [hidden], .choices [hidden], .choices[hidden] { display: none !important; }
+.release-picker {
+  display: flex; align-items: center; justify-self: center;
+  min-width: 0; max-width: 100%; gap: 5px; padding: 4px;
+  background: var(--night); border: 1px solid rgb(255 255 255 / 22%); border-radius: var(--radius); color: var(--ivory);
+}
+.release-picker svg, .choices svg {
+  flex: none; width: 18px; height: 18px; stroke: currentColor; fill: none;
+  stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+}
+.release-picker button, .choices button, .release-update button {
+  min-height: var(--target); min-width: var(--target); border: 0; border-radius: 7px;
+  background: transparent; color: inherit; font: inherit; cursor: pointer;
+}
+.release-picker > button {
+  display: flex; justify-content: center; align-items: center;
+  gap: 6px; padding: 0 12px; font-weight: 600; white-space: nowrap;
+}
+.release-picker .step { flex: none; }
+.release-picker button:disabled { opacity: .63; cursor: default; }
+.release-picker .step:enabled:hover { background: var(--raised); }
+.release-picker .pick {
+  display: grid; grid-template-columns: minmax(0, auto) auto; min-width: 0;
+  max-width: min(45vw,22rem); background: var(--gold); color: var(--night);
+}
+.release-picker .pick:is(:hover,[aria-expanded=true]) { background: #f4f099; }
+.release-picker .pick svg:first-child { display: none; }
+.release-picker strong, .release-picker .pick::before, .choices strong {
+  font: 650 14px/1.45 var(--mono); overflow-wrap: anywhere; min-width: 0;
+}
+/* Reserve space for the longest label using the reader's actual text spacing. */
+.release-picker .pick::before { content: attr(data-measure); visibility: hidden; overflow: hidden; grid-area: 1 / 1; }
+.release-picker .pick strong { grid-area: 1 / 1; overflow: hidden; text-overflow: ellipsis; }
+.release-picker .pick .version { direction: rtl; } /* Keep the patch number when space runs out. */
+.release-picker .pick[aria-expanded=true] svg:last-child { transform: rotate(180deg); }
+.release-picker > :focus-visible { outline: 3px solid var(--gold); outline-offset: 1px; }
+.choices {
+  display: flex; flex-direction: column; min-width: 0;
+  background: var(--paper); border: 1px solid var(--edge); border-radius: var(--radius);
+  overflow: hidden;
+}
+.release-picker .choices {
+  position: absolute; z-index: 3; left: 50%; transform: translateX(-50%); top: calc(100% + 4px);
+  width: min(490px, 100vw - 16px); max-height: min(540px, 100dvh - 100% - 12px);
+  box-shadow: 0 12px 30px rgb(12 16 22 / 28%);
+}
+.choices :focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
+.choices .filters { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px; }
+.choices input, .choices select {
+  min-height: 44px; min-width: 0; max-width: 100%; padding: 6px 10px; border-radius: 7px;
+  font: 16px var(--sans); color: inherit; background: var(--paper); border: 1px solid var(--stroke);
+}
+.choices input { flex: 1 1 10rem; width: 0; }
+.choices input::placeholder { color: var(--muted); }
+.choices select { cursor: pointer; }
+.choices input[hidden] + select { width: 100%; }
+.choices ul { overflow: auto; overscroll-behavior: contain; list-style: none; margin: 0; padding: 0 0 6px; }
+.choices p, .choices .year { color: var(--muted); padding: 6px 16px; margin: 0; }
+.choices .year {
+  padding: 8px 17px; color: var(--active); background: var(--surface);
+  border-bottom: 1px solid var(--edge); font-size: 13px; font-weight: 650; letter-spacing: .035em;
+}
+.choices li button {
+  display: grid; width: calc(100% - 12px); margin: 2px 6px; padding: 9px 12px;
+  border: 1px solid transparent; border-radius: 6px; grid-template-columns: minmax(0,auto) 1fr 18px;
+  text-align: left; gap: 5px 10px; overflow-wrap: anywhere; align-items: center;
+}
+.choices li button:hover { background: var(--hover); }
+.choices li button[aria-current] { background: var(--selected); border-color: var(--active); box-shadow: inset 3px 0 var(--active); }
+.choices li svg { grid-column: 3; grid-row: 1; color: var(--active); }
+.choices li button:not([aria-current]) svg { visibility: hidden; }
+.choices li strong { color: var(--active); }
+.choices ul { scrollbar-width: thin; scrollbar-color: var(--stroke) transparent; }
+.choices time, .choices small { font-size: 13px; color: var(--muted); }
+.choices li span, .choices li small { grid-column: 1 / -1; }
+.choices li span { font-size: 15px; font-weight: 620; line-height: 1.35; }
+.release-update:not([hidden]) {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+  gap: 4px 16px; padding: 6px 10px; text-align: center; background: var(--notice-bg); color: var(--notice-ink); overflow-wrap: anywhere;
+}
+.release-update code { display: block; color: var(--active); font: 13px/1.5 var(--mono); }
+.release-update button { padding: 0 14px; font-weight: 600; }
+.release-update .refresh { border: 1px solid var(--stroke); background: var(--paper); color: var(--ink); }
+.release-update button:hover { background: var(--selected); color: var(--ink); }
+.release-update button:focus-visible { outline: 3px solid var(--focus); }
+@media (max-width: 900px) {
+  .release-bar { --side: 116px; }
+  .release-bar .full-label { display: none; }
+  .release-bar .short-label { display: inline; }
+}
+@media (max-width: 760px) {
+  .release-picker > button { padding: 0 7px; }
+  .release-picker .step span { display: none; }
+  .release-picker .pick { max-width: none; }
+  .release-bar { padding-inline: 8px; }
+  .release-bar .latest { font-size: 15px; gap: 6px; }
+}
+@media (max-width: 599px) {
+  .release-bar { --side: var(--target); padding: 5px 4px; gap: 2px; }
+  .release-bar .latest { justify-content: center; }
+  .release-bar .phoenix { width: 26px; height: 26px; }
+  .release-bar .brand, .release-bar .bar-action .short-label, .release-bar .bar-action .caret { display: none; }
+  .release-bar .bar-action { padding: 0; }
+  .release-bar .bar-action svg { width: 21px; height: 21px; }
+  .release-bar .context { display: block; flex: none; padding: 10px 14px 0; font-weight: 600; overflow-wrap: anywhere; }
+  .release-bar .release-picker { padding: 2px; gap: 2px; }
+  .release-bar .pick { padding-inline: 4px; gap: 3px; }
+  .release-bar .pick svg { width: 16px; }
+}
+@media (max-width: 349px) {
+  .release-bar .pick { padding-inline: 2px; grid-template-columns: minmax(0, auto); }
+  .release-bar .pick svg { display: none; }
+}
+@media (max-width: 319px) {
+  .release-bar, .release-bar .release-picker { --target: max(24px, 11.5vw); }
+  .release-bar .bar-action, .release-bar .latest, .release-bar .release-picker button { min-height: 44px; }
+  .release-bar .release-picker > button { padding-inline: 2px; }
+}
+@media (max-width: 249px) {
+  .release-bar .phoenix { width: 22px; }
+  .release-bar .pick strong { font-size: 13px; }
+}
+@media (max-height: 380px) {
+  .release-picker .choices { overflow-y: auto; overscroll-behavior: contain; }
+  .release-picker .choices ul { overflow: visible; flex: none; }
+}
+@media (forced-colors: active) {
+  .release-picker button, .choices li button[aria-current] { border: 1px solid ButtonText; }
+  .release-picker :focus-visible, .choices :focus-visible { outline-color: Highlight; }
+  .release-picker button:disabled { opacity: 1; color: GrayText; }
+}

@@ -23,8 +23,7 @@ Run it outside the checkout against a tagged site and a notes-only clone. Confir
 
 For UI changes, consult the [accessibility references](docs/review.md#references).\
 Run the [live walkthrough](docs/review.md#walkthrough) at desktop and phone widths after each revision.\
-Check the native tag list, keyboard focus, browser history and recovery from a missing page.
-Test the Notes button and confirm Escape returns focus to it.
+Check the first view, keyboard and pointer access, focus, history, loading, cancellation, failure and retry.
 
 ## Documentation and GitHub About
 

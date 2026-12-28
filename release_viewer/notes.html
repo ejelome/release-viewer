@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en" class="release-reader">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Release Viewer</title>
+  <style>
+    /* picker.css */
+    /* details.css */
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body {
+      margin: 0; height: 100vh; height: 100dvh; display: flex; flex-direction: column;
+      color: var(--ink); background: var(--page); font: 1rem/1.5 var(--sans);
+    }
+    :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+    main { width: min(93%, 1450px); margin-inline: auto; }
+    h1 { margin: 0; }
+    #mode { justify-self: end; font-size: 13px; white-space: nowrap; }
+    .project { display: inline-block; max-width: 100%; min-height: 24px; margin-right: 10px;
+      font-size: 14px; font-weight: 600; color: var(--active); text-underline-offset: .2em; }
+    .edition { display: none; }
+    .progress { background: var(--notice-bg); color: var(--notice-ink); text-align: center; overflow-wrap: anywhere; }
+    .progress button { min-height: 44px; font: 600 14px var(--sans); border: 0; background: transparent; color: var(--active); cursor: pointer; }
+    main { flex: 1; min-height: 18rem; display: flex; flex-direction: column; padding-block: 18px 20px; gap: 15px; }
+    .tools:has([hidden].filters) { display: none; }
+    .filters { display: flex; flex-wrap: wrap; gap: 10px; }
+    .search, .filters select {
+      min-width: 0; max-width: 100%; min-height: 44px; padding: 0 12px; border-radius: var(--radius);
+      border: 1px solid var(--stroke); color: var(--ink); background: var(--paper); font: inherit;
+    }
+    .search { position: relative; flex: 1 1 14rem; display: flex; align-items: center; gap: 13px; padding: 0 14px; }
+    .search:has(input[hidden]) { display: none; }
+    .search:focus-within { outline: 2px solid var(--focus); outline-offset: 1px; }
+    .search input { min-width: 0; width: 100%; height: 42px; padding: .4em 0 0; font: inherit; outline: none; border: 0; background: transparent; color: inherit; }
+    .search-label { position: absolute; top: -.75em; left: 34px; padding-inline: 5px; background: linear-gradient(var(--page) 50%, var(--paper) 50%); color: var(--active); font-size: 13px; font-weight: 600; }
+    .magnifier { position: relative; flex: 0 0 14px; height: 14px; border: 1.7px solid var(--muted); border-radius: 50%; }
+    .magnifier::after { content: ""; position: absolute; right: -5px; bottom: -2px; transform: rotate(45deg); background: var(--muted); width: 6px; height: 1.7px; }
+    .filters input::placeholder { color: var(--muted); opacity: 1; }
+    .filters select { cursor: pointer; }
+    .workspace { flex: 1; min-height: 0; display: grid; gap: 16px; grid-template-columns: minmax(240px, .83fr) minmax(0, 1.95fr); }
+    aside, .sheet {
+      min-width: 0; min-height: 0; overflow-wrap: anywhere; background: var(--paper);
+      border: 1px solid var(--edge); border-radius: var(--radius); box-shadow: 0 2px 5px var(--edge);
+    }
+    aside { display: flex; flex-direction: column; }
+    aside .choices { border: none; flex: 1; border-top-left-radius: 0; border-top-right-radius: 0; }
+    .list-title { padding: 14px 18px 12px; border-bottom: 1px solid var(--edge); }
+    h2 { margin: 0; font: 600 1.125rem/1.25 var(--sans); }
+    .list-title h2 { display: flex; align-items: center; gap: 8px; }
+    .list-title span { font: 600 12px/1.5 var(--sans); color: var(--active); background: var(--selected); padding: 1px 7px; border-radius: 20px; }
+    .sheet { overflow: auto; scrollbar-width: thin; scrollbar-color: var(--stroke) transparent; }
+    .intro { background: var(--heading); padding: 14px var(--gutter) 0; }
+    .intro code { font: 600 14px var(--mono); color: var(--active); margin-right: 15px; }
+    time { color: var(--muted); font-size: 13px; }
+    .intro time { display: inline-block; }
+    #subject { margin-top: 6px; font: 600 var(--title-size)/1.12 var(--sans); letter-spacing: -.042em; }
+    .sheet .release-details { padding: 0 var(--gutter) 24px; }
+    .sheet .revision { margin: 0 calc(-1 * var(--gutter)) 8px; padding: 0 var(--gutter); background: var(--heading); border-bottom: 1px solid var(--edge); }
+    .sheet .revision summary { padding-top: 6px; font: 13px/1.6 var(--mono); }
+    .sheet [role=tablist] { gap: clamp(6px,2vw,26px); }
+    .sheet [role=tab] { padding-inline: 0; }
+    .note-text { max-width: 66ch; font-size: clamp(1.0625rem, 1.35vw, 1.25rem); line-height: 1.65; }
+    .note-text h3 { margin: 22px 0 8px; font: 600 1.125rem/1.25 var(--sans); }
+    .note-text ul { padding-left: 1.3em; margin: 0; }
+    .note-text li + li { margin-top: .45em; }
+    .note-text li::marker { color: var(--active); }
+    #back, #back[aria-expanded=false] .return, #back[aria-expanded=true] .show-list { display: none; }
+    @media (min-width: 600px) {
+      #back .short-label { display: inline; }
+    }
+    @media (min-width: 851px) and (max-height: 760px) {
+      main { padding-block: 12px; gap: 10px; }
+    }
+    @media (max-width: 850px), (max-height: 480px) {
+      body { height: auto; min-height: 100dvh; }
+      main { display: block; width: calc(100% - 24px); padding: 12px 0; }
+      .workspace { display: block; }
+      #mode { display: none; }
+      #back { display: flex; }
+      .edition { display: block; color: var(--muted); font-size: 13px; margin-bottom: 4px; }
+      .intro .edition { display: inline; margin-right: 8px; }
+      .intro .metadata { display: block; margin-bottom: 4px; }
+      .compact:not(.listing) aside, .compact:not(.listing) .tools { display: none; }
+      .listing .tools { display: block; margin: 4px 0 12px; }
+      .listing .sheet { display: none; }
+      .sheet { --gutter: 16px; --title-size: clamp(1.25rem, 5vw, 1.65rem); }
+      .sheet [role=tablist] { justify-content: space-between; }
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <header class="release-bar">
+      <h1 class="identity"><a class="latest"><!-- phoenix --><span class="brand">Release Viewer</span></a></h1>
+      <nav id="releases" aria-label="Releases"></nav>
+      <span id="mode"></span>
+      <button id="back" class="bar-action" type="button">
+        <svg class="show-list" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5h13M8 12h13M8 19h13M3 5h.2M3 12h.2M3 19h.2"/></svg>
+        <svg class="return" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 5 14 14M5 19 19 5"/></svg>
+        <span class="short-label show-list">Releases</span><span class="short-label return">Notes</span>
+      </button>
+    </header>
+    <div class="progress"><span role="status"></span><button hidden>Cancel</button></div>
+  </div>
+  <main>
+    <div class="tools" role="search" aria-label="Filter releases"></div>
+    <div class="workspace">
+      <aside aria-label="Release list">
+        <div class="list-title"><div class="edition"></div><h2>Releases <span></span></h2></div>
+      </aside>
+      <section class="sheet" aria-labelledby="subject">
+        <noscript><p>Enable JavaScript to browse release notes.</p></noscript>
+        <div id="setup" hidden>Run <code>release-viewer --notes</code> in a Git project to read its releases.</div>
+        <div class="intro">
+          <span class="metadata"><span class="edition"></span><a class="project"></a></span>
+          <code></code><time></time>
+          <h2 id="subject" tabindex="-1" aria-live="polite"></h2>
+        </div>
+        <div class="note-text"></div>
+      </section>
+    </div>
+  </main>
+  <script type="application/json" id="catalog">/* catalog */</script>
+  <script>
+    /* picker.js */
+    /* notes.js */
+    /* details.js */
+    /* updates.js */
+    if (typeof createReleasePicker === 'function') startNotes();
+    else document.getElementById('setup').hidden = false;
+    function startNotes() {
+      document.getElementById('setup').remove();
+      const catalog = JSON.parse(document.querySelector('#catalog').textContent);
+      const {project, live} = catalog;
+      let releases = catalog.releases;
+      const reader = {
+        root: document.querySelector('main'), list: document.querySelector('aside'),
+        back: document.querySelector('#back'), title: document.querySelector('#subject'),
+        tools: document.querySelector('.tools'),
+        count: document.querySelector('.list-title span')
+      };
+      const picker = createReleasePicker(document.querySelector('nav'), name => { location.hash = name; }, document, reader);
+      const notes = document.querySelector('.note-text');
+      const details = createReleaseDetails(notes, project, live);
+      const watch = live && watchRelease(document.querySelector('header'), picker, refresh, details.checked);
+      const date = document.querySelector('.intro time');
+      const latest = document.querySelector('.latest');
+      const mode = live ? 'Local repository' : 'Offline copy';
+      document.querySelector('#mode').textContent = mode;
+      document.querySelector('.intro .edition').textContent = mode;
+      document.querySelector('.list-title .edition').textContent = project + ' · ' + mode;
+      const mark = latest.querySelector('svg');
+      mark.classList.add('phoenix');
+      mark.setAttribute('aria-hidden', 'true');
+      const status = document.querySelector('.progress [role=status]');
+      const cancel = document.querySelector('.progress button');
+      let task;
+      latest.href = live ? location.pathname : '#' + releases.at(-1).name;
+      latest.title = live ? 'Refresh and open the latest local revision' : 'Open latest in this file';
+      latest.setAttribute('aria-label', 'Release Viewer · ' + project + ' · ' + latest.title);
+      const projectLink = document.querySelector('.project');
+      projectLink.textContent = project;
+      projectLink.href = latest.href;
+      projectLink.title = latest.title;
+      projectLink.onclick = latest.onclick = event => {
+        if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        if (live) refresh();
+        else {
+          if (location.hash === latest.hash) display();
+          else location.hash = latest.hash;
+        }
+      };
+      function stopRefresh() {
+        task?.abort();
+        if (document.activeElement === cancel) picker.focus();
+        cancel.hidden = true;
+        status.textContent = '';
+      }
+      function resume() {
+        stopRefresh();
+        watch(releases.find(row => '#' + row.name === location.hash));
+      }
+      cancel.onclick = resume;
+      async function refresh(change) {
+        stopRefresh();
+        watch();
+        task = new AbortController();
+        const {signal} = task;
+        status.textContent = change ? 'Refreshing ' + change.name + '…' : 'Reading local releases…';
+        cancel.hidden = false;
+        try {
+          if (change) {
+            const item = await revision(change.name, signal, change.ref);
+            if (signal.aborted) return;
+            releases = releases.map(row => row.name === item.name ? item : row);
+          } else {
+            const response = await fetch('releases.json', {signal, cache:'no-store'});
+            const items = await response.json();
+            if (signal.aborted) return;
+            if (!response.ok) throw Error(items.error);
+            releases = items;
+            const hash = '#' + items.at(-1).name;
+            if (location.hash !== hash) history.pushState(null, '', hash);
+          }
+          display();
+        } catch (error) {
+          if (signal.aborted) return;
+          resume();
+          status.textContent = error.message || 'Could not refresh. Try again.';
+        }
+      }
+      function display() {
+        stopRefresh();
+        const name = location.hash.slice(1) || (live ? releases.at(-1).name : catalog.start);
+        const current = picker.update(releases, name);
+        details.update(releases, current);
+        document.querySelector('.sheet').scrollTop = 0;
+        document.querySelector('.intro code').textContent = current?.name || '';
+        if (watch) watch(current);
+        if (!current) {
+          document.title = 'Release Unavailable · ' + project;
+          date.hidden = true;
+          reader.title.textContent = 'Release Unavailable';
+          notes.textContent = 'Choose a version from Releases above.';
+          window.scrollTo(0, 0);
+          return;
+        }
+        if (location.hash !== '#' + current.name) history.replaceState(null, '', '#' + current.name);
+        date.hidden = false;
+        document.title = current.name + ' · ' + project + ' · Release Viewer';
+        date.dateTime = current.date;
+        date.textContent = new Date(current.date + 'T12:00:00').toLocaleDateString('en-GB', {dateStyle:'long'});
+        reader.title.textContent = current.subject || current.name;
+        renderReleaseNotes(notes, current.notes, 'h3');
+        window.scrollTo(0, 0);
+      }
+      window.addEventListener('hashchange', display);
+      display();
+    }
+  </script>
+</body>
+</html>

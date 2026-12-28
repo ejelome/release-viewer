@@ -25,4 +25,5 @@ include-package-data = false
 version = {attr = "release_viewer.viewer.__version__"}
 
 [tool.setuptools.package-data]
-release_viewer = ["reader.css", "reader.js", "reader.html", "notes.js"]
+release_viewer = ["picker.css", "picker.js", "live.css", "live.js", "notes.js", "notes.html",
+                  "details.css", "details.js", "updates.js", "phoenix-*.svg"]
